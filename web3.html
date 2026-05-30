@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>STMS | Professional Space Situational Awareness</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        :root {
+            --bg: #010409;
+            --panel: rgba(13, 17, 23, 0.98);
+            --accent: #58a6ff;
+            --risk-red: #f85149;
+            --risk-yellow: #d29922;
+            --risk-green: #3fb950;
+            --border: rgba(48, 54, 61, 0.8);
+            --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: var(--bg); color: #c9d1d9; font-family: -apple-system, system-ui, sans-serif; height: 100vh; display: flex; overflow: hidden; }
+
+        /* --- Sidebar --- */
+        .sidebar {
+            width: 380px;
+            background: var(--panel);
+            border-right: 1px solid var(--border);
+            padding: 30px 25px;
+            display: flex;
+            flex-direction: column;
+            z-index: 100;
+            box-shadow: 10px 0 30px rgba(0,0,0,0.5);
+            backdrop-filter: blur(10px);
+        }
+
+        .header { margin-bottom: 35px; }
+        .logo { font-size: 1.2rem; font-weight: 800; color: #fff; letter-spacing: 2px; text-transform: uppercase; }
+        .logo span { color: var(--accent); font-weight: 200; }
+        
+        .purpose-anchor {
+            font-size: 10px;
+            color: #6a737d;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-top: 4px;
+            display: block;
+        }
+
+        .module { background: rgba(255, 255, 255, 0.02); border: 1px solid var(--border); border-radius: 4px; padding: 18px; margin-bottom: 20px; }
+        .label { font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; color: #8b949e; margin-bottom: 12px; display: block; font-weight: 600; }
+        
+        .risk-distribution-bar { display: flex; height: 4px; background: #21262d; border-radius: 2px; margin: 15px 0; overflow: hidden; }
+        .bar-seg { height: 100%; transition: width 0.5s ease; }
+
+        .stat-row { display: flex; justify-content: space-between; margin-bottom: 10px; font-family: var(--font-mono); font-size: 13px; }
+        .stat-label { color: #8b949e; font-size: 10px; text-transform: uppercase; }
+
+        .countdown-container { border-top: 1px solid var(--border); margin-top: 15px; padding-top: 15px; }
+        .countdown-val { font-size: 1.4rem; font-weight: 700; font-family: var(--font-mono); display: block; margin-top: 2px; }
+
+        .alert-tag { 
+            padding: 14px; border-radius: 2px; text-align: center; font-weight: 800; font-size: 12px; 
+            text-transform: uppercase; border: 1px solid transparent; margin-top: 15px; transition: 0.3s;
+        }
+        .tag-red { background: rgba(248, 81, 73, 0.1); color: var(--risk-red); border-color: var(--risk-red); animation: blink 1s infinite; }
+        .tag-yellow { background: rgba(210, 153, 34, 0.1); color: var(--risk-yellow); border-color: var(--risk-yellow); }
+        .tag-green { background: rgba(63, 185, 80, 0.1); color: var(--risk-green); border-color: var(--risk-green); }
+
+        @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+
+        /* --- Viewport --- */
+        #viewport { flex-grow: 1; position: relative; cursor: crosshair; }
+        .shell-legend { position: absolute; top: 20px; right: 20px; text-align: right; pointer-events: none; }
+        .shell-item { font-size: 10px; color: #484f58; font-family: var(--font-mono); margin-bottom: 4px; }
+    </style>
+</head>
+<body>
+
+    <aside class="sidebar">
+        <header class="header">
+            <div class="logo">STMS<span>-SSA</span></div>
+            <span class="purpose-anchor">Real-time orbital proximity monitoring for collision risk awareness.</span>
+        </header>
+
+        <div class="module">
+            <span class="label">Operational Asset</span>
+            <div class="stat-row">
+                <span class="stat-label">ID</span>
+                <span style="color:var(--accent)">NAV-STAR_72</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">ORBIT</span>
+                <span>MEO (Medium)</span>
+            </div>
+        </div>
+
+        <div class="module">
+            <span class="label">Conjunction Risk Distribution</span>
+            <div class="risk-distribution-bar">
+                <div id="bar-red" class="bar-seg" style="background:var(--risk-red); width: 0%"></div>
+                <div id="bar-yellow" class="bar-seg" style="background:var(--risk-yellow); width: 0%"></div>
+                <div id="bar-green" class="bar-seg" style="background:var(--risk-green); width: 100%"></div>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Critical Risks</span>
+                <span id="count-red" style="color:var(--risk-red)">0</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Caution Alerts</span>
+                <span id="count-yellow" style="color:var(--risk-yellow)">0</span>
+            </div>
+        </div>
+
+        <div class="module">
+            <span class="label">Telemetry Analysis</span>
+            <div class="stat-row">
+                <span class="stat-label">Miss Distance</span>
+                <span id="ui-dist" style="font-size: 1.1rem; color: var(--risk-green);">--</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Object ID</span>
+                <span id="ui-id">CAT-0000</span>
+            </div>
+            
+            <div class="countdown-container">
+                <span class="stat-label">Time to Closest Approach</span>
+                <span id="ui-countdown" class="countdown-val">T-00:00:00</span>
+            </div>
+
+            <div id="ui-status" class="alert-tag tag-green">Nominal Status</div>
+        </div>
+
+        <footer style="margin-top: auto; font-size: 9px; color: #484f58; letter-spacing: 0.5px;">
+            SENSORS: ACTIVE | LATENCY: 24ms | SSA-VER: 4.2.0
+        </footer>
+    </aside>
+
+    <main id="viewport">
+        <div class="shell-legend">
+            <div class="shell-item">GEO STATIONARY SHELL [35k km]</div>
+            <div class="shell-item">MEDIUM EARTH ORBIT [12k km]</div>
+            <div class="shell-item">LOW EARTH ORBIT [2k km]</div>
+        </div>
+    </main>
+
+    <script>
+        let scene, camera, renderer, controls, earthGroup;
+        let traffic = [];
+        let conjunctionLine;
+        let timerSeconds = 1122;
+
+        const ORBITS = [
+            { r: 10, speed: 0.006 },
+            { r: 16, speed: 0.003 },
+            { r: 28, speed: 0.001 }
+        ];
+
+        function init() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(60, (window.innerWidth - 380) / window.innerHeight, 0.1, 1000);
+            camera.position.set(40, 30, 40);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth - 380, window.innerHeight);
+            document.getElementById('viewport').appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+
+            // Lights
+            scene.add(new THREE.AmbientLight(0xffffff, 0.3));
+            const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+            sun.position.set(20, 10, 20);
+            scene.add(sun);
+
+            // --- THE ENHANCED GLOBE ---
+            earthGroup = new THREE.Group();
+            
+            // 1. Solid Core (Makes the Earth Opaque/Visible)
+            const core = new THREE.Mesh(
+                new THREE.SphereGeometry(5.9, 64, 64),
+                new THREE.MeshPhongMaterial({ 
+                    color: 0x050b1a, 
+                    emissive: 0x02050a, 
+                    shininess: 10 
+                })
+            );
+            earthGroup.add(core);
+
+            // 2. Tactical Grid Layer
+            const grid = new THREE.Mesh(
+                new THREE.SphereGeometry(6, 40, 40),
+                new THREE.MeshPhongMaterial({ 
+                    color: 0x58a6ff, 
+                    wireframe: true, 
+                    transparent: true, 
+                    opacity: 0.5 
+                })
+            );
+            earthGroup.add(grid);
+
+            // 3. Atmosphere Glow (Outer Rim)
+            const glow = new THREE.Mesh(
+                new THREE.SphereGeometry(6.2, 32, 32),
+                new THREE.MeshBasicMaterial({ 
+                    color: 0x58a6ff, 
+                    transparent: true, 
+                    opacity: 0.1, 
+                    side: THREE.BackSide 
+                })
+            );
+            earthGroup.add(glow);
+
+            scene.add(earthGroup);
+
+            // Orbit Path Visuals
+            ORBITS.forEach(orb => {
+                const path = new THREE.Mesh(
+                    new THREE.TorusGeometry(orb.r, 0.02, 16, 100),
+                    new THREE.MeshBasicMaterial({ color: 0x30363d, transparent: true, opacity: 0.4 })
+                );
+                path.rotation.x = Math.PI/2;
+                scene.add(path);
+            });
+
+            // Initial Traffic
+            createObject(ORBITS[1].r, ORBITS[1].speed, true);
+            for(let i=0; i<70; i++) {
+                const orb = ORBITS[Math.floor(Math.random()*ORBITS.length)];
+                createObject(orb.r, orb.speed * (0.6 + Math.random()), false);
+            }
+
+            conjunctionLine = new THREE.Line(
+                new THREE.BufferGeometry(),
+                new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 })
+            );
+            scene.add(conjunctionLine);
+
+            setInterval(tickTimer, 1000);
+            window.addEventListener('resize', onResize);
+        }
+
+        function createObject(radius, speed, isMain) {
+            const mesh = new THREE.Mesh(
+                new THREE.SphereGeometry(isMain ? 0.35 : 0.12, 8, 8),
+                new THREE.MeshBasicMaterial({ color: isMain ? 0x58a6ff : 0x3fb950 })
+            );
+            const data = {
+                mesh, radius, speed, isMain,
+                angle: Math.random() * Math.PI * 2,
+                tilt: (Math.random() - 0.5) * 0.3,
+                id: isMain ? "NAV-STAR" : "DEB-" + Math.floor(Math.random()*899 + 100)
+            };
+            scene.add(mesh);
+            traffic.push(data);
+        }
+
+        function tickTimer() {
+            timerSeconds--;
+            if(timerSeconds < 0) timerSeconds = 1800;
+        }
+
+        function formatTime(s) {
+            const h = Math.floor(s / 3600).toString().padStart(2, '0');
+            const m = Math.floor((s % 3600) / 60).toString().padStart(2, '0');
+            const sec = (s % 60).toString().padStart(2, '0');
+            return `T-${h}:${m}:${sec}`;
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+
+            let mainPos = new THREE.Vector3();
+            let minDist = 999;
+            let target = null;
+            let r=0, y=0, g=0;
+
+            traffic.forEach(obj => {
+                obj.angle += obj.speed;
+                obj.mesh.position.x = Math.cos(obj.angle) * obj.radius;
+                obj.mesh.position.z = Math.sin(obj.angle) * obj.radius;
+                obj.mesh.position.y = Math.sin(obj.angle) * obj.tilt * obj.radius;
+                if(obj.isMain) mainPos.copy(obj.mesh.position);
+            });
+
+            traffic.forEach(obj => {
+                if(!obj.isMain) {
+                    const d = obj.mesh.position.distanceTo(mainPos);
+                    if(d < 3.5) { 
+                        obj.mesh.material.color.setHex(0xf85149); r++;
+                        if(d < minDist) { minDist = d; target = obj; }
+                    } else if (d < 9) { 
+                        obj.mesh.material.color.setHex(0xd29922); y++;
+                        if(d < minDist) { minDist = d; target = obj; }
+                    } else { 
+                        obj.mesh.material.color.setHex(0x3fb950); g++; 
+                    }
+                }
+            });
+
+            updateUI(minDist, target, r, y, g);
+            
+            if(target && minDist < 9) {
+                conjunctionLine.geometry.setFromPoints([mainPos, target.mesh.position]);
+                conjunctionLine.material.opacity = 1;
+                conjunctionLine.material.color.setHex(minDist < 3.5 ? 0xf85149 : 0xd29922);
+            } else {
+                conjunctionLine.material.opacity = 0;
+            }
+
+            earthGroup.rotation.y += 0.001;
+            renderer.render(scene, camera);
+        }
+
+        function updateUI(d, obj, r, y, g) {
+            const status = document.getElementById('ui-status');
+            const countdown = document.getElementById('ui-countdown');
+            const dist = document.getElementById('ui-dist');
+
+            document.getElementById('ui-id').innerText = obj ? obj.id : "N/A";
+            document.getElementById('count-red').innerText = r;
+            document.getElementById('count-yellow').innerText = y;
+            
+            const total = r + y + g;
+            document.getElementById('bar-red').style.width = (r/total*100) + "%";
+            document.getElementById('bar-yellow').style.width = (y/total*100) + "%";
+            document.getElementById('bar-green').style.width = (g/total*100) + "%";
+
+            if(d < 3.5) {
+                status.className = "alert-tag tag-red";
+                status.innerText = "Critical Conjunction";
+                dist.style.color = countdown.style.color = "var(--risk-red)";
+                dist.innerText = (d * 140).toFixed(1) + " KM";
+                countdown.innerText = formatTime(Math.floor(timerSeconds * 0.2));
+            } else if (d < 9) {
+                status.className = "alert-tag tag-yellow";
+                status.innerText = "Proximity Alert";
+                dist.style.color = countdown.style.color = "var(--risk-yellow)";
+                dist.innerText = (d * 140).toFixed(1) + " KM";
+                countdown.innerText = formatTime(timerSeconds);
+            } else {
+                status.className = "alert-tag tag-green";
+                status.innerText = "Nominal Status";
+                dist.style.color = countdown.style.color = "var(--risk-green)";
+                dist.innerText = "> 2,500 KM";
+                countdown.innerText = "T-SAFE";
+            }
+        }
+
+        function onResize() {
+            camera.aspect = (window.innerWidth - 380) / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth - 380, window.innerHeight);
+        }
+
+        init();
+        animate();
+    </script>
+</body>
+</html>

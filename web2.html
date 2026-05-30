@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>STMS | Advanced Orbit Traffic Analytics</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        :root {
+            --bg: #010409;
+            --panel: rgba(13, 17, 23, 0.95);
+            --accent: #58a6ff;
+            --risk-red: #f85149;
+            --risk-yellow: #d29922;
+            --risk-green: #3fb950;
+            --border: rgba(48, 54, 61, 0.8);
+            --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: var(--bg); color: #c9d1d9; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; height: 100vh; display: flex; overflow: hidden; }
+
+        /* --- Sidebar --- */
+        .sidebar {
+            width: 380px;
+            background: var(--panel);
+            border-right: 1px solid var(--border);
+            padding: 25px;
+            display: flex;
+            flex-direction: column;
+            z-index: 100;
+            backdrop-filter: blur(12px);
+        }
+
+        .logo { font-size: 1.1rem; font-weight: 700; color: #fff; letter-spacing: 2px; margin-bottom: 30px; display: flex; align-items: center; gap: 10px; }
+        .logo span { color: var(--accent); font-weight: 300; }
+
+        .module { background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border); border-radius: 6px; padding: 15px; margin-bottom: 20px; }
+        .label { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: #8b949e; margin-bottom: 10px; display: block; }
+        
+        .data-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .data-item { font-family: var(--font-mono); font-size: 13px; }
+        .data-item div:first-child { color: #8b949e; font-size: 9px; margin-bottom: 2px; }
+
+        /* --- Traffic Classification UI --- */
+        .traffic-bar { display: flex; height: 6px; background: #21262d; border-radius: 3px; margin: 15px 0; overflow: hidden; }
+        .bar-segment { height: 100%; transition: width 0.3s ease; }
+
+        .risk-tag { 
+            padding: 12px; border-radius: 4px; text-align: center; font-weight: bold; font-size: 12px; 
+            text-transform: uppercase; border: 1px solid transparent; margin-top: 10px;
+        }
+        .tag-red { background: rgba(248, 81, 73, 0.1); color: var(--risk-red); border-color: var(--risk-red); animation: pulse 1s infinite; }
+        .tag-yellow { background: rgba(210, 153, 34, 0.1); color: var(--risk-yellow); border-color: var(--risk-yellow); }
+        .tag-green { background: rgba(63, 185, 80, 0.1); color: var(--risk-green); border-color: var(--risk-green); }
+
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+
+        /* --- Viewport --- */
+        #viewport { flex-grow: 1; position: relative; }
+        .orbit-labels { position: absolute; top: 20px; right: 20px; text-align: right; pointer-events: none; }
+        .orbit-label { font-size: 11px; color: #8b949e; margin-bottom: 4px; font-family: var(--font-mono); }
+        
+        .instruction {
+            position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.7); padding: 8px 15px; border-radius: 20px;
+            font-size: 11px; color: #8b949e; border: 1px solid var(--border);
+        }
+    </style>
+</head>
+<body>
+
+    <aside class="sidebar">
+        <div class="logo">SPACE<span>TRAFFIC</span></div>
+
+        <div class="module">
+            <span class="label">Operational Asset</span>
+            <div class="data-grid">
+                <div class="data-item"><div>ASSET ID</div><span style="color:var(--accent)">SENTINEL-X1</span></div>
+                <div class="data-item"><div>ALTITUDE</div><span>1,240 KM</span></div>
+            </div>
+        </div>
+
+        <div class="module">
+            <span class="label">Traffic Classification</span>
+            <div class="traffic-bar">
+                <div id="bar-red" class="bar-segment" style="background:var(--risk-red); width: 10%"></div>
+                <div id="bar-yellow" class="bar-segment" style="background:var(--risk-yellow); width: 20%"></div>
+                <div id="bar-green" class="bar-segment" style="background:var(--risk-green); width: 70%"></div>
+            </div>
+            <div class="data-grid">
+                <div class="data-item"><div>CRITICAL (RED)</div><span id="count-red">0</span></div>
+                <div class="data-item"><div>CAUTION (YLW)</div><span id="count-yellow">0</span></div>
+            </div>
+        </div>
+
+        <div class="module">
+            <span class="label">Telemetry Analysis</span>
+            <div class="data-item" style="margin-bottom: 10px;">
+                <div>MINIMUM MISS DISTANCE</div>
+                <span id="ui-dist" style="font-size: 1.2rem; color: var(--risk-green);">1,420.5 KM</span>
+            </div>
+            <div class="data-grid">
+                <div class="data-item"><div>NEAREST ID</div><span id="ui-id">CAT-4912</span></div>
+                <div class="data-item"><div>COLLISION Pc</div><span id="ui-pc">1.2e-12</span></div>
+            </div>
+            <div id="ui-status" class="risk-tag tag-green">Nominal Traffic</div>
+        </div>
+
+        <div style="margin-top: auto; font-size: 10px; color: #484f58;">
+            <p>NORAD ID Tracking: 42,102 Objects</p>
+            <p>Sensor Status: Global Network Linked</p>
+        </div>
+    </aside>
+
+    <main id="viewport">
+        <div class="orbit-labels">
+            <div class="orbit-label">GEO STATIONARY SHELL — 35,786 KM</div>
+            <div class="orbit-label">HIGH EARTH ORBIT — 20,000 KM</div>
+            <div class="orbit-label">MEDIUM EARTH ORBIT — 10,000 KM</div>
+            <div class="orbit-label">LOW EARTH ORBIT — 2,000 KM</div>
+        </div>
+        <div class="instruction">Interactive 3D: Drag to Orbit | Scroll to Zoom | Right-Click to Pan</div>
+    </main>
+
+    <script>
+        let scene, camera, renderer, controls, earth;
+        let traffic = [];
+        let conjunctionLine;
+
+        const SHELLS = [
+            { r: 10, name: 'LEO', speed: 0.008 },
+            { r: 16, name: 'MEO', speed: 0.004 },
+            { r: 24, name: 'HEO', speed: 0.002 },
+            { r: 32, name: 'GEO', speed: 0.001 }
+        ];
+
+        function init() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(60, (window.innerWidth - 380) / window.innerHeight, 0.1, 1000);
+            camera.position.set(50, 40, 50);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth - 380, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            document.getElementById('viewport').appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+
+            // Lights
+            scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+            const directional = new THREE.DirectionalLight(0x58a6ff, 1);
+            directional.position.set(10, 20, 10);
+            scene.add(directional);
+
+            // Tactical Earth
+            const earthGeom = new THREE.SphereGeometry(6, 64, 64);
+            const earthMat = new THREE.MeshPhongMaterial({
+                color: 0x0d1117,
+                emissive: 0x111111,
+                wireframe: true,
+                transparent: true,
+                opacity: 0.5
+            });
+            earth = new THREE.Mesh(earthGeom, earthMat);
+            scene.add(earth);
+
+            // Orbit Path Visuals
+            SHELLS.forEach(shell => {
+                const ring = new THREE.Mesh(
+                    new THREE.TorusGeometry(shell.r, 0.02, 16, 100),
+                    new THREE.MeshBasicMaterial({ color: 0x30363d, transparent: true, opacity: 0.5 })
+                );
+                ring.rotation.x = Math.PI/2;
+                scene.add(ring);
+            });
+
+            // Populate Objects
+            // 1. Primary Satellite
+            createObject(SHELLS[1].r, SHELLS[1].speed, true);
+
+            // 2. Debris Traffic
+            for(let i=0; i<80; i++) {
+                const shell = SHELLS[Math.floor(Math.random()*4)];
+                createObject(shell.r, shell.speed * (0.5 + Math.random()), false);
+            }
+
+            // Connection Line
+            conjunctionLine = new THREE.Line(
+                new THREE.BufferGeometry(),
+                new THREE.LineBasicMaterial({ color: 0xf85149, transparent: true, opacity: 0 })
+            );
+            scene.add(conjunctionLine);
+
+            window.addEventListener('resize', onResize);
+        }
+
+        function createObject(radius, speed, isMain) {
+            const mesh = new THREE.Mesh(
+                new THREE.SphereGeometry(isMain ? 0.4 : 0.15, 8, 8),
+                new THREE.MeshBasicMaterial({ color: isMain ? 0x58a6ff : 0x3fb950 })
+            );
+            const data = {
+                mesh, radius, speed, isMain,
+                angle: Math.random() * Math.PI * 2,
+                tilt: (Math.random() - 0.5) * 0.4,
+                id: isMain ? "SENTINEL-X1" : "DEB-" + Math.floor(Math.random()*9000 + 1000)
+            };
+            scene.add(mesh);
+            traffic.push(data);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+
+            let mainPos = new THREE.Vector3();
+            let minDist = 999;
+            let nearestObj = null;
+
+            // Counters for color logic
+            let redCount = 0, ylwCount = 0, grnCount = 0;
+
+            // Movement
+            traffic.forEach(obj => {
+                obj.angle += obj.speed;
+                obj.mesh.position.x = Math.cos(obj.angle) * obj.radius;
+                obj.mesh.position.z = Math.sin(obj.angle) * obj.radius;
+                obj.mesh.position.y = Math.sin(obj.angle) * obj.tilt * obj.radius;
+
+                if(obj.isMain) mainPos.copy(obj.mesh.position);
+            });
+
+            // Proximity & Color Logic for Traffic
+            traffic.forEach(obj => {
+                if(!obj.isMain) {
+                    const d = obj.mesh.position.distanceTo(mainPos);
+                    
+                    if(d < 3.5) { // CRITICAL
+                        obj.mesh.material.color.setHex(0xf85149);
+                        redCount++;
+                        if(d < minDist) { minDist = d; nearestObj = obj; }
+                    } else if (d < 10) { // CAUTION
+                        obj.mesh.material.color.setHex(0xd29922);
+                        ylwCount++;
+                        if(d < minDist) { minDist = d; nearestObj = obj; }
+                    } else { // SAFE
+                        obj.mesh.material.color.setHex(0x3fb950);
+                        grnCount++;
+                    }
+                }
+            });
+
+            updateSidebar(minDist, nearestObj, redCount, ylwCount, grnCount);
+            
+            // Visual Line
+            if(nearestObj && minDist < 10) {
+                conjunctionLine.geometry.setFromPoints([mainPos, nearestObj.mesh.position]);
+                conjunctionLine.material.opacity = 1;
+                conjunctionLine.material.color.setHex(minDist < 3.5 ? 0xf85149 : 0xd29922);
+            } else {
+                conjunctionLine.material.opacity = 0;
+            }
+
+            earth.rotation.y += 0.0005;
+            renderer.render(scene, camera);
+        }
+
+        function updateSidebar(d, obj, r, y, g) {
+            const distKm = (d * 150).toFixed(1);
+            const statusBox = document.getElementById('ui-status');
+            
+            document.getElementById('ui-dist').innerText = distKm + " KM";
+            document.getElementById('ui-id').innerText = obj ? obj.id : "N/A";
+            document.getElementById('count-red').innerText = r;
+            document.getElementById('count-yellow').innerText = y;
+
+            // Proportional Bar
+            const total = r + y + g;
+            document.getElementById('bar-red').style.width = (r/total*100) + "%";
+            document.getElementById('bar-yellow').style.width = (y/total*100) + "%";
+            document.getElementById('bar-green').style.width = (g/total*100) + "%";
+
+            if(d < 3.5) {
+                statusBox.className = "risk-tag tag-red";
+                statusBox.innerText = "Collision Warning";
+                document.getElementById('ui-pc').innerText = "4.1e-3";
+                document.getElementById('ui-dist').style.color = "var(--risk-red)";
+            } else if (d < 10) {
+                statusBox.className = "risk-tag tag-yellow";
+                statusBox.innerText = "Elevated Traffic";
+                document.getElementById('ui-pc').innerText = "2.8e-7";
+                document.getElementById('ui-dist').style.color = "var(--risk-yellow)";
+            } else {
+                statusBox.className = "risk-tag tag-green";
+                statusBox.innerText = "Nominal Traffic";
+                document.getElementById('ui-pc').innerText = "< 1.0e-12";
+                document.getElementById('ui-dist').style.color = "var(--risk-green)";
+            }
+        }
+
+        function onResize() {
+            camera.aspect = (window.innerWidth - 380) / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth - 380, window.innerHeight);
+        }
+
+        init();
+        animate();
+    </script>
+</body>
+</html>
